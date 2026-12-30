@@ -44,3 +44,6 @@ jobs:
 
       - name: Python compile check
         run: uv run python -m compileall app main.py
+
+      - name: Tests
+        run: uv run python -m unittest

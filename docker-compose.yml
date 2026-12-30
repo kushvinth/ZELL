@@ -1,3 +1,4 @@
+# Open http://localhost:3000 once this is up. docs/SELF_HOSTING.md lists every setting.
 services:
   backend:
     build:
@@ -6,18 +7,29 @@ services:
     image: kushvinth/zell:latest-backend
     restart: unless-stopped
     environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:1.5b-instruct}
       ZELL_DB_PATH: /app/data/agents.db
       ZELL_AGENTS_DATA_DIR: /app/agents_data
-      CORS_ORIGINS: >
-        http://localhost:${FRONTEND_PORT:-3000},
-        http://127.0.0.1:${FRONTEND_PORT:-3000},
-        http://localhost:5173,
-        http://127.0.0.1:5173
+      # A name without a value is passed on only when it is set here or in .env.
+      LLM_API_KEY:
+      LLM_MAX_CONCURRENT:
+      LLM_MAX_TOKENS:
+      LLM_TEMPERATURE:
+      LLM_TOP_P:
+      LLM_CONTEXT:
+      LLM_TIMEOUT:
+      ZELL_MAX_POPULATION:
+      ZELL_MAX_CYCLES:
+      CORS_ORIGINS:
     volumes:
       - backend_data:/app/data
       - backend_agents_data:/app/agents_data
     ports:
       - "${BACKEND_PORT:-8000}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - zell-network
 
@@ -34,9 +46,21 @@ services:
     networks:
       - zell-network
 
+  # Optional: the model in Docker too. Start it with
+  #   LLM_BASE_URL=http://ollama:11434 docker compose --profile ollama up --build
+  ollama:
+    image: ollama/ollama
+    profiles: [ollama]
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+    networks:
+      - zell-network
+
 volumes:
   backend_data:
   backend_agents_data:
+  ollama_models:
 
 networks:
   zell-network:

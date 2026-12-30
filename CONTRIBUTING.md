@@ -2,7 +2,8 @@
 
 Thank you for contributing to ZELL.
 
-ZELL is a self-hosted intelligence and simulation platform. We welcome fixes, features, docs improvements, and operational hardening.
+ZELL runs a society twice and changes one thing. We welcome fixes, features, docs improvements, and operational hardening.
+[docs/METHOD.md](docs/METHOD.md) explains the engine and the statistics.
 
 ## Ways to contribute
 
@@ -25,8 +26,10 @@ ZELL is a self-hosted intelligence and simulation platform. We welcome fixes, fe
 ```bash
 cd backend
 uv sync --all-groups
-uv run uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn main:app --reload --port 8000
 ```
+
+The tests use a stand-in for the model and a temporary database, so you don't need either to run them.
 
 ## Frontend
 
@@ -46,13 +49,14 @@ Run these before opening a pull request.
 cd backend
 uv run ruff check .
 uv run ruff format --check .
+uv run python -m unittest
 ```
 
 ## Frontend checks
 
 ```bash
 cd frontend
-npx --yes oxlint@latest "src/**/*.{ts,tsx}"
+npx --yes oxlint@latest --disable-nested-config src
 npx --yes prettier --check .
 npx tsc --noEmit
 npm run build

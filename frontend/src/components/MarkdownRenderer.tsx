@@ -1,99 +1,62 @@
-import React from "react";
+import { createElement, type ReactNode } from "react";
 
-// Simple markdown to JSX renderer
-export function MarkdownRenderer({ content }: { content: string }) {
-  if (!content) return null;
+type Cite = (ref: string) => ReactNode;
 
-  // Split by lines and process
-  const lines = content.split("\n");
-  const elements: React.ReactNode[] = [];
+/** Model output stays text, including any HTML in it. References such as [R1] can be drawn as links. */
+function inline(text: string, cite?: Cite) {
+  return text
+    .split(
+      /(\*\*.+?\*\*|__.+?__|\*[^*]+\*|\b_[^_]+_\b|`[^`]+`|\[[RCLEP]\d+\])/g,
+    )
+    .map((s, i) => {
+      if (i % 2 === 0) return s;
+      if (s.startsWith("["))
+        return cite ? <span key={i}>{cite(s.slice(1, -1))}</span> : s;
+      if (s.startsWith("`")) return <code key={i}>{s.slice(1, -1)}</code>;
+      return s[0] === s[1] ? (
+        <strong key={i}>{s.slice(2, -2)}</strong>
+      ) : (
+        <em key={i}>{s.slice(1, -1)}</em>
+      );
+    });
+}
 
-  let i = 0;
-  while (i < lines.length) {
+export function MarkdownRenderer({
+  content,
+  cite,
+}: {
+  content: string;
+  cite?: Cite;
+}) {
+  const lines = content.split("\n").map((s) => s.trim());
+  const items: ReactNode[] = [];
+  for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const trimmed = line.trim();
-
-    // Skip empty lines
-    if (!trimmed) {
-      i++;
-      continue;
-    }
-
-    // Headers (# ## ###)
-    if (trimmed.startsWith("#")) {
-      const level = trimmed.match(/^#+/)?.[0].length ?? 1;
-      const text = trimmed.slice(level).trim();
-      const tag = `h${Math.min(level, 6)}` as const;
-      elements.push(
-        React.createElement(
-          tag,
-          { key: `header-${i}`, className: "font-bold mb-2 mt-3 text-white" },
-          text,
+    if (!line) continue;
+    const heading = line.match(/^(#{1,6})\s+(.+)/);
+    if (heading)
+      items.push(
+        createElement(
+          `h${Math.min(heading[1].length + 2, 5)}`,
+          { key: i },
+          inline(heading[2], cite),
         ),
       );
-    }
-    // Bold text **text** or __text__
-    else if (trimmed.includes("**") || trimmed.includes("__")) {
-      const processed = trimmed
-        .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-        .replace(/__(.*?)__/g, "<strong>$1</strong>");
-      elements.push(
-        <p
-          key={`para-${i}`}
-          className="text-white/75 mb-2 leading-relaxed"
-          dangerouslySetInnerHTML={{ __html: processed }}
-        />,
-      );
-    }
-    // Italic text *text* or _text_
-    else if (
-      (trimmed.match(/\*/g)?.length ?? 0) > 0 ||
-      (trimmed.match(/_/g)?.length ?? 0) > 0
-    ) {
-      const processed = trimmed
-        .replace(/\*(.*?)\*/g, "<em>$1</em>")
-        .replace(/_(.*?)_/g, "<em>$1</em>");
-      elements.push(
-        <p
-          key={`para-${i}`}
-          className="text-white/75 mb-2 leading-relaxed italic"
-          dangerouslySetInnerHTML={{ __html: processed }}
-        />,
-      );
-    }
-    // Bullet lists
-    else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-      const listItems = [];
-      while (
+    else if (/^([-*]|\d+[.)]) /.test(line)) {
+      const ordered = /^\d/.test(line);
+      const list = [];
+      for (
+        ;
         i < lines.length &&
-        (lines[i].trim().startsWith("- ") || lines[i].trim().startsWith("* "))
-      ) {
-        const item = lines[i].trim().slice(2).trim();
-        listItems.push(
-          <li key={`li-${i}`} className="text-white/75 ml-4 mb-1">
-            {item}
-          </li>,
+        /^([-*]|\d+[.)]) /.test(lines[i]) &&
+        /^\d/.test(lines[i]) === ordered;
+        i++
+      )
+        list.push(
+          <li key={i}>{inline(lines[i].replace(/^\S+ /, ""), cite)}</li>,
         );
-        i++;
-      }
-      elements.push(
-        <ul key={`list-${elements.length}`} className="mb-3">
-          {listItems}
-        </ul>,
-      );
-      i--; // Step back since we increment at end of loop
-    }
-    // Regular paragraphs
-    else {
-      elements.push(
-        <p key={`para-${i}`} className="text-white/75 mb-2 leading-relaxed">
-          {trimmed}
-        </p>,
-      );
-    }
-
-    i++;
+      items.push(createElement(ordered ? "ol" : "ul", { key: --i }, list));
+    } else items.push(<p key={i}>{inline(line, cite)}</p>);
   }
-
-  return <div className="space-y-1">{elements}</div>;
+  return <div className="prose">{items}</div>;
 }

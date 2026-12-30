@@ -94,9 +94,6 @@ dist/
 build/
 *.local
 
-# Docker
-.dockerignore
-
 # Miscellaneous
 .cache
 *.tmp

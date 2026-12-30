@@ -1,0 +1,85 @@
+label,group,weight,min_age,max_age
+Crop farmer,Agriculture,62,18,85
+Livestock keeper,Agriculture,26,18,85
+Farm labourer,Agriculture,38,18,70
+Fisher,Agriculture,12,18,75
+Forestry worker,Agriculture,5,18,65
+Gardener,Agriculture,6,18,72
+Construction labourer,Trades,30,18,62
+Bricklayer,Trades,8,20,65
+Carpenter,Trades,9,20,68
+Electrician,Trades,8,20,65
+Plumber,Trades,6,20,65
+Welder,Trades,7,20,62
+Car mechanic,Trades,10,18,66
+Tailor,Trades,12,18,75
+Baker,Trades,6,18,68
+Butcher,Trades,4,18,68
+Garment worker,Factories,18,18,58
+Assembly line worker,Factories,18,18,60
+Machine operator,Factories,14,18,62
+Warehouse worker,Factories,10,18,60
+Miner,Factories,6,18,58
+Food processing worker,Factories,8,18,60
+Truck driver,Transport,14,21,68
+Bus driver,Transport,6,23,68
+Taxi driver,Transport,12,21,72
+Delivery rider,Transport,14,18,50
+Dock worker,Transport,3,18,60
+Railway worker,Transport,3,20,62
+Shop assistant,Services,30,18,64
+Market trader,Services,26,18,78
+Street food vendor,Services,16,18,76
+Cook,Services,14,18,68
+Waiter,Services,12,18,55
+Cleaner,Services,20,18,68
+Domestic worker,Services,18,18,66
+Security guard,Services,11,20,68
+Hairdresser,Services,9,18,66
+Care worker,Services,9,18,65
+Childminder,Services,6,18,68
+Hotel receptionist,Services,4,18,60
+Call centre agent,Offices,6,18,48
+Office clerk,Offices,13,20,64
+Bank teller,Offices,4,21,62
+Bookkeeper,Offices,6,22,68
+Post office worker,Offices,3,20,63
+Civil servant,Offices,10,22,64
+Local councillor,Offices,1,28,78
+Primary school teacher,Professions,14,22,65
+Secondary school teacher,Professions,9,23,65
+University lecturer,Professions,3,28,70
+Nurse,Professions,9,21,64
+Midwife,Professions,2,23,66
+Doctor,Professions,5,27,72
+Pharmacist,Professions,3,24,70
+Community health worker,Professions,5,20,66
+Social worker,Professions,3,23,64
+Accountant,Professions,6,23,67
+Lawyer,Professions,3,25,74
+Journalist,Professions,2,22,68
+Software developer,Professions,7,21,60
+Civil engineer,Professions,4,23,67
+Electrical engineer,Professions,4,23,66
+Scientist,Professions,2,26,70
+Graphic designer,Professions,3,21,60
+Musician,Professions,2,18,80
+Religious leader,Professions,3,28,85
+Shop owner,Business,18,25,78
+Restaurant owner,Business,6,28,72
+Small business owner,Business,16,25,75
+Factory manager,Business,3,32,66
+Sales representative,Business,9,20,63
+Estate agent,Business,3,23,70
+Landlord,Business,3,38,85
+Police officer,Public safety,5,21,60
+Soldier,Public safety,6,18,50
+Firefighter,Public safety,2,20,56
+University student,Studying,85,18,26
+Vocational student,Studying,40,18,24
+Apprentice,Studying,20,18,23
+Homemaker,At home,85,20,85
+Full-time carer,At home,22,25,85
+Unemployed,At home,36,18,64
+Unable to work,At home,16,25,85
+Retired,At home,240,63,85

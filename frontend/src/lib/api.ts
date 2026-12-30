@@ -1,354 +1,656 @@
-// Get API base URL - works both in dev and production
-// Override by setting VITE_API_BASE in .env (e.g. VITE_API_BASE=https://api.myapp.com)
-const getApiBase = (): string => {
-  if (import.meta.env.VITE_API_BASE) {
-    return import.meta.env.VITE_API_BASE as string;
+/** Everything the interface asks the server, and the shapes it gets back. */
+
+// The development server and the container both forward /api, so the default is this origin.
+export const API_BASE: string = import.meta.env.VITE_API_BASE ?? "";
+
+export async function request<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  let reply: Response;
+  try {
+    reply = await fetch(API_BASE + path, options);
+  } catch (error) {
+    if ((error as Error).name === "AbortError") throw error;
+    throw new Error("Can’t reach the ZELL server. Check that it’s running.");
   }
-  if (typeof window !== "undefined" && window.location) {
-    const { protocol, hostname } = window.location;
-    return `${protocol}//${hostname}:8000`;
-  }
-  return "http://localhost:8000";
-};
-
-export const API_BASE = getApiBase();
-
-// ── Health ────────────────────────────────────────────────
-export async function fetchHealth(): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE}/health`);
-  if (!res.ok) throw new Error(`Health check failed: ${res.statusText}`);
-  return res.json();
+  if (!reply.ok) throw new Error(await problem(reply));
+  return reply.json();
 }
 
-export async function fetchLLMHealth(): Promise<Record<string, unknown>> {
-  const res = await fetch(`${API_BASE}/api/llm/health`);
-  if (!res.ok) throw new Error(`LLM health failed: ${res.statusText}`);
-  return res.json();
+async function problem(reply: Response): Promise<string> {
+  const detail = (await reply.json().catch(() => null))?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail))
+    return detail
+      .map((e) => `${String(e.loc?.[e.loc.length - 1] ?? "Input")}: ${e.msg}`)
+      .join(" · ");
+  return `The ZELL server isn’t answering (${reply.status}).`;
 }
 
-export interface LLMModelOption {
-  name: string;
-  size_bytes?: number;
-  modified_at?: string;
-  digest?: string;
-}
-
-export interface LLMModelsResponse {
-  provider: string;
-  current_model: string;
-  models: LLMModelOption[];
-  count: number;
-  timestamp: string;
-  error?: string;
-}
-
-export interface SetLLMModelResponse {
-  status: string;
-  provider: string;
-  model: string;
-  timestamp: string;
-}
-
-export async function fetchLLMModels(): Promise<LLMModelsResponse> {
-  const res = await fetch(`${API_BASE}/api/llm/models`);
-  if (!res.ok) {
-    const message = await res.text();
-    throw new Error(`LLM models fetch failed: ${res.status} ${message}`);
-  }
-  return res.json();
-}
-
-export async function setLLMModel(model: string): Promise<SetLLMModelResponse> {
-  const res = await fetch(`${API_BASE}/api/llm/model`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model }),
+export function send<T>(
+  method: "POST" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  return request(path, {
+    method,
+    signal,
+    headers:
+      body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) {
-    const message = await res.text();
-    throw new Error(`LLM model update failed: ${res.status} ${message}`);
-  }
-  return res.json();
 }
 
-export async function fetchSystemStats(): Promise<any> {
-  const res = await fetch(`${API_BASE}/api/system/stats`);
-  if (!res.ok) throw new Error(`System stats failed: ${res.statusText}`);
-  return res.json();
-}
+export const runPath = (id: string) => `/api/runs/${encodeURIComponent(id)}`;
+export const agentPath = (id: string) =>
+  `/api/agents/${encodeURIComponent(id)}`;
 
-// ── Bootstrap & Cities ────────────────────────────────────
-export async function fetchBootstrap(): Promise<{
-  data: { cities: any[]; profiles: any[] };
-  cached: boolean;
-}> {
-  const res = await fetch(`${API_BASE}/api/bootstrap`);
-  if (!res.ok) throw new Error(`Bootstrap failed: ${res.statusText}`);
-  return res.json();
-}
-
-export async function postBootstrap(count = 1800, withAgents = false) {
-  const res = await fetch(`${API_BASE}/api/bootstrap`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ count, with_agents: withAgents }),
+/** Save a file the server builds, under the name the server gives it. */
+export async function download(path: string): Promise<string> {
+  const reply = await fetch(API_BASE + path).catch(() => {
+    throw new Error("Can’t reach the ZELL server. Check that it’s running.");
   });
-  if (!res.ok) throw new Error(`Bootstrap POST failed: ${res.statusText}`);
-  return res.json();
+  if (!reply.ok) throw new Error(await problem(reply));
+  const name =
+    reply.headers
+      .get("content-disposition")
+      ?.match(/filename="([^"]+)"/)?.[1] ?? "zell";
+  save(name, await reply.blob());
+  return name;
 }
 
-export async function fetchCities() {
-  const res = await fetch(`${API_BASE}/api/cities`);
-  if (!res.ok) throw new Error(`Cities failed: ${res.statusText}`);
-  return res.json();
-}
-
-export async function clearCache() {
-  const res = await fetch(`${API_BASE}/api/cache/clear`, { method: "POST" });
-  if (!res.ok) throw new Error(`Cache clear failed: ${res.statusText}`);
-  return res.json();
-}
-
-// ── Agents ────────────────────────────────────────────────
-export async function fetchAgents(region?: string, role?: string) {
-  const params = new URLSearchParams();
-  if (region) params.set("region", region);
-  if (role) params.set("role", role);
-  const query = params.toString() ? `?${params.toString()}` : "";
-  const res = await fetch(`${API_BASE}/api/agents${query}`);
-  if (!res.ok) throw new Error(`Agents fetch failed: ${res.statusText}`);
-  return res.json();
-}
-
-export async function createAgent(data: Record<string, unknown>) {
-  const res = await fetch(`${API_BASE}/api/agent/create`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) throw new Error(`Create agent failed: ${res.statusText}`);
-  return res.json();
-}
-
-export async function getAgent(agentId: string) {
-  const res = await fetch(`${API_BASE}/api/agent/${agentId}`);
-  if (!res.ok) throw new Error(`Get agent failed: ${res.statusText}`);
-  return res.json();
-}
-
-export async function agentDecide(
-  agentId: string,
-  worldState?: Record<string, unknown>,
-  scenario?: string,
+export function save(
+  name: string,
+  content: Blob | string,
+  type = "text/plain",
 ) {
-  const res = await fetch(`${API_BASE}/api/agent/${agentId}/decide`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ world_state: worldState, scenario }),
-  });
-  if (!res.ok) throw new Error(`Agent decide failed: ${res.statusText}`);
-  return res.json();
-}
-
-// ── Persona ───────────────────────────────────────────────
-export async function generatePersona(
-  agentId: string,
-  metadata: Record<string, unknown>,
-) {
-  const res = await fetch(`${API_BASE}/api/agent/generate-persona`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ agent_id: agentId, metadata }),
-  });
-  if (!res.ok) throw new Error(`Generate persona failed: ${res.statusText}`);
-  return res.json();
-}
-
-export async function getAgentPersona(agentId: string) {
-  const res = await fetch(`${API_BASE}/api/agent/${agentId}/persona`);
-  if (!res.ok) throw new Error(`Get persona failed: ${res.statusText}`);
-  return res.json();
-}
-
-export async function getAgentPersonaSection(agentId: string, section: string) {
-  const res = await fetch(
-    `${API_BASE}/api/agent/${agentId}/persona/${section}`,
+  const url = URL.createObjectURL(
+    typeof content === "string" ? new Blob([content], { type }) : content,
   );
-  if (!res.ok) throw new Error(`Get persona section failed: ${res.statusText}`);
-  return res.json();
-}
-
-export async function getAgentPersonaFiles(agentId: string) {
-  const res = await fetch(`${API_BASE}/api/agent/${agentId}/persona-files`);
-  if (!res.ok) throw new Error(`Get persona files failed: ${res.statusText}`);
-  return res.json();
-}
-
-export async function generateAgentPersonaLLM(
-  agentId: string,
-  metadata?: Record<string, unknown>,
-) {
-  const res = await fetch(`${API_BASE}/api/agent/${agentId}/generate-persona`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(metadata ? { agent_metadata: metadata } : {}),
+  const link = Object.assign(document.createElement("a"), {
+    href: url,
+    download: name,
   });
-  if (!res.ok)
-    throw new Error(`LLM persona generation failed: ${res.statusText}`);
-  return res.json();
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// ── Batch Persona Generation ──────────────────────────────
-export interface BatchAgent {
+// ─── People ──────────────────────────────────────────────────────────────────
+
+export interface Agent {
   id: string;
   name: string;
-  age: number;
-  ethnicity: string;
-  region?: string;
+  age: number | null;
   role: string;
-  role_label?: string;
-  personality_archetype: string;
+  region: string;
+  country: string | null;
+  lat: number | null;
+  lon: number | null;
+  ethnicity: string | null;
+  personality_archetype: string | null;
+  traits: Record<string, string>;
+  persona_status?: "none" | "queued" | "ready" | "failed" | null;
+  persona?: Record<string, string>;
 }
 
-export async function spawnAgentsBatch(
-  agents: BatchAgent[],
-  maxConcurrent = 3,
-) {
-  const res = await fetch(`${API_BASE}/api/agents/generate-personas-batch`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ agents, max_concurrent: maxConcurrent }),
-  });
-  if (!res.ok) throw new Error(`Batch spawn failed: ${res.statusText}`);
-  return res.json();
-}
-
-export async function getBatchStatus(): Promise<{
-  status: string;
-  stats: {
-    total: number;
-    completed: number;
-    failed: number;
-    pending: number;
-    in_progress: number;
-    completion_percent: number;
-    avg_time_per_agent: number;
-    estimated_time_remaining: number;
-  };
-  jobs_total: number;
-}> {
-  const res = await fetch(`${API_BASE}/api/agents/generation-status`);
-  if (!res.ok) throw new Error(`Batch status failed: ${res.statusText}`);
-  return res.json();
-}
-
-// ── Atlas Graph + Workbench ──────────────────────────────
-export interface GraphNode {
+/** An agent as recorded in a run. The live population may have changed since. */
+export interface Participant {
   agent_id: string;
   agent_name: string;
-  agent_role?: string;
-  agent_region?: string;
-  node_type?: "agent" | "meta";
-  meta_category?: string;
-  labels?: string[];
-  attributes?: Record<string, unknown>;
-  properties?: Record<string, unknown>;
-  backlinks_count?: number;
-  inbound_links?: string[];
-  outbound_links?: string[];
+  agent_role: string;
+  agent_region: string;
+  country: string | null;
+  lat: number | null;
+  lon: number | null;
+  age: number | null;
+  ethnicity: string | null;
+  personality_archetype: string | null;
+  traits?: Record<string, string>;
 }
 
-export interface GraphEdge {
-  source: string;
-  source_name?: string;
-  target: string;
-  target_name?: string;
-  relation_type: string;
-  relation_subtype?:
-    | "interaction"
-    | "property"
-    | "tag"
-    | "peer"
-    | "demographic"
-    | "work"
-    | "schematic"
-    | string;
-  bidirectional?: boolean;
-  properties?: Record<string, unknown>;
-  weight: number;
-  count?: number;
-  context?: string;
-  timestamp?: string;
+export const asAgent = (p: Participant): Agent => ({
+  ...p,
+  id: p.agent_id,
+  name: p.agent_name,
+  role: p.agent_role,
+  region: p.agent_region,
+  traits: p.traits ?? {},
+});
+
+// ─── Runs ────────────────────────────────────────────────────────────────────
+
+export interface Audience {
+  countries?: string[];
+  roles?: string[];
+  share?: number;
+}
+export interface ScheduledEvent {
+  cycle: number;
+  event: string;
+  audience?: Audience | null;
+}
+export interface Conditions {
+  temperature?: number | null;
+  wind?: number | null;
+  rain?: number | null;
+  conflict?: number | null;
+  step?: string;
+  news?: string;
+  contacts?: boolean;
+}
+export type RunState =
+  "queued" | "running" | "completed" | "stopped" | "failed" | "interrupted";
+export interface Point {
+  cycle: number;
+  answers: number;
+  leaving: number;
+  trust_fell: number;
+  mood: number | null;
+}
+export interface Run {
+  run_id: string;
+  event_name: string;
+  label: string | null;
+  notes: string | null;
+  pinned: boolean;
+  year: number;
+  cycles: number;
+  agent_count: number;
+  status: RunState;
+  error: string | null;
+  started_at: string;
+  completed_at: string | null;
+  parent_run_id: string | null;
+  fork_cycle: number | null;
+  study_id: string | null;
+  study_cycle: number | null;
+  arm: "original" | "changed" | "unchanged" | null;
+  /** The run or branch this one repeats with other people. */
+  repeat_of: string | null;
+  model: string | null;
+  temperature: number | null;
+  seed: number | null;
+  schedule: ScheduledEvent[];
+  conditions: Conditions;
+  last_cycle: number;
+  can_branch: boolean;
+  points: Point[];
+}
+export interface CycleSummary {
+  cycle: number;
+  inherited: boolean;
+  agent_count: number;
+  migrating_count: number;
+  less_trusting_count: number;
+  more_trusting_count: number;
+  mood: number | null;
+  emotion_breakdown: Record<string, number>;
+}
+export interface RunDetail extends Run {
+  checkpoints: number[];
+  cycles_recorded: CycleSummary[];
+  bulletins: { cycle: number; place: string; content: string }[];
 }
 
-export interface GraphRelationshipsResponse {
-  run_id: string | null;
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-  stats: {
-    node_count: number;
-    edge_count: number;
-    relation_types: Record<string, number>;
-    node_types?: Record<string, number>;
-    occupation_peer_edges?: number;
-    max_occupation_group?: number;
-    warnings?: string[];
-  };
+export interface Answer {
+  id: number;
+  run_id: string;
+  agent_id: string;
+  agent_name: string;
+  agent_role: string;
+  agent_region: string;
+  cycle: number;
+  thoughts: string | null;
+  emotion: string | null;
+  emotional_state: string | null;
+  mood: number | null;
+  action: string | null;
+  plan: string | null;
+  said: string | null;
+  is_migrating: number;
+  migration_destination: string | null;
+  migration_intent: string | null;
+  trust_change: string | null;
+  trust_target: string | null;
+  trust_shift: string | null;
+  is_less_trusting: number;
+  timestamp: string;
+  score?: number;
+  snippet?: string;
+}
+export interface AnswerPage {
+  total: number;
+  page: number;
+  pages: number;
+  corrected?: string | null;
+  responses: Answer[];
 }
 
-export async function fetchGraphRelationships(runId?: string) {
-  const params = new URLSearchParams();
-  if (runId) params.set("run_id", runId);
-  const query = params.toString() ? `?${params.toString()}` : "";
-  const res = await fetch(`${API_BASE}/api/graph/relationships${query}`);
-  if (!res.ok) throw new Error(`Graph fetch failed: ${res.statusText}`);
-  return res.json() as Promise<GraphRelationshipsResponse>;
-}
+// ─── Comparison ──────────────────────────────────────────────────────────────
 
-export async function buildGraphRelationships(runId?: string) {
-  const res = await fetch(`${API_BASE}/api/graph/build`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(runId ? { run_id: runId } : {}),
-  });
-  if (!res.ok) throw new Error(`Graph build failed: ${res.statusText}`);
-  return res.json();
+export type Metric = "leaving" | "trust_fell" | "trust_rose" | "mood";
+export type Verdict =
+  "clear" | "chance" | "unchecked" | "same" | "small" | "none";
+export interface Effect {
+  metric: Metric;
+  label: string;
+  changed: number | null;
+  control: number | null;
+  drift: number | null;
+  n: number;
+  effect: number | null;
+  low: number | null;
+  high: number | null;
+  verdict: Verdict;
 }
-
-export async function sendWorkbenchQuery(payload: {
-  query: string;
-  run_id?: string | null;
-  top_k?: number;
-}) {
-  const res = await fetch(`${API_BASE}/api/workbench/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) throw new Error(`Workbench chat failed: ${res.statusText}`);
-  return res.json() as Promise<{
-    run_id: string | null;
-    response: string;
-    sources: Array<{
-      score?: number;
-      snippet?: string;
-      meta?: Record<string, unknown>;
-    }>;
-    related_agents: GraphNode[];
-    related_edges: GraphEdge[];
-  }>;
+export interface Heard {
+  cycle: number;
+  via: "told" | "contact" | "news";
+  from: string | null;
+  words: string | null;
 }
-
-// ── Reports ───────────────────────────────────────────────
-export async function downloadRunReport(
-  runId: string,
-  format: "pdf" | "html" = "pdf",
-): Promise<Blob> {
-  const res = await fetch(
-    `${API_BASE}/api/runs/${encodeURIComponent(runId)}/report?format=${format}`,
-  );
-  if (!res.ok) {
-    throw new Error(`Report export failed: ${res.status} ${res.statusText}`);
+export type CurvePoint = { cycle: number; shared: boolean } & Record<
+  Metric,
+  {
+    changed?: number | null;
+    control: number | null;
+    low?: number | null;
+    high?: number | null;
   }
-  return res.blob();
+>;
+interface Planned extends ScheduledEvent {
+  /** Its place in the schedule, which the record of who heard what refers to. */
+  index: number;
+}
+export interface Difference {
+  added: Planned[];
+  removed: Planned[];
+  /** Events in both timelines that were first told to other people. */
+  retold: (Planned & { before: Audience | null })[];
+  conditions: Record<string, [unknown, unknown]>;
+  model: [string, string] | null;
+}
+export interface Person {
+  agent_id: string;
+  name: string;
+  role: string;
+  region: string;
+  country: string | null;
+  impact: number;
+  /** What they decided in only one of the timelines, and in which. */
+  flips: Partial<Record<Metric, "changed" | "control">>;
+  differs: boolean;
+  heard: Heard | null;
+}
+export interface Comparison {
+  parent: Pick<
+    Run,
+    "run_id" | "event_name" | "label" | "year" | "cycles" | "status"
+  >;
+  study_id: string;
+  fork_cycle: number;
+  horizon: number;
+  cycle: number;
+  window: "last" | "all";
+  change: Difference | null;
+  arms: {
+    run_id: string;
+    arm: "changed" | "unchanged";
+    seed: number;
+    status: RunState;
+    label: string | null;
+    last_cycle: number;
+    error: string | null;
+    original: boolean | null;
+    model: string | null;
+  }[];
+  pairs: { changed_id: string; control_id: string; seed: number }[];
+  agents: number;
+  widened: number;
+  /** The result in one sentence, once both timelines have answers. */
+  finding: string | null;
+  effects: Effect[];
+  curve: CurvePoint[];
+  groups: ({ by: string; value: string; n: number } & Record<
+    Metric,
+    number | null
+  >)[];
+  people: Person[];
+  reach: {
+    reached: number;
+    of: number;
+    via: Record<Heard["via"], number>;
+    flipped_reached: number;
+    flipped_rest: number;
+  } | null;
+  repeatable: number | null;
+  notes: string[];
+}
+
+/** Every change tried on one run, all measured the same way. */
+export interface Tried {
+  /** The option the others are measured against, or none for the unchanged run. */
+  against: string | null;
+  finding: string | null;
+  options: {
+    run_id: string;
+    label: string;
+    status: RunState;
+    cycle: number;
+    agents: number;
+    effects: Effect[];
+  }[];
+}
+
+/** One change in every study that tried it, and over all their people at once. */
+export interface Repeated {
+  studies: {
+    run_id: string;
+    label: string;
+    status: RunState;
+    people: number;
+    cycle: number;
+    effects: Effect[];
+  }[];
+  together: {
+    people: number;
+    finding: string;
+    /** `agree` counts the studies that move the same way as everyone together. */
+    effects: (Effect & { agree: number })[];
+  } | null;
+}
+
+export type Input = {
+  kind: "broadcast" | "news" | "contact";
+  from: string | null;
+  from_id: string | null;
+  text: string;
+};
+export type Step = Answer & { heard: Input[] };
+export interface Story {
+  agent_id: string;
+  run_id: string;
+  steps: Step[];
+  agent: (Omit<Agent, "persona"> & { persona?: string }) | null;
+}
+export interface Worlds {
+  agent_id: string;
+  fork_cycle: number;
+  changed_id: string;
+  control_id: string;
+  cycles: {
+    cycle: number;
+    shared: boolean;
+    changed: Step | null;
+    control: Step | null;
+  }[];
+}
+
+// ─── Views of one run ────────────────────────────────────────────────────────
+
+/** [emotion index, mood, leaving, trust, destination index]. See analysis.frames. */
+export type State = [number, number | null, number, number, number];
+export interface Frames {
+  run_id: string;
+  /** Where the same people live without the change, for a changed run. */
+  twin: string | null;
+  emotions: string[];
+  agents: Participant[];
+  places: { name: string; lat: number; lon: number }[];
+  frames: { cycle: number; states: Record<string, State> }[];
+}
+export interface SpreadEvent {
+  index: number;
+  cycle: number;
+  event: string;
+  audience: Audience | null;
+  reached: number;
+  of: number;
+  curve: ({ cycle: number } & Record<Heard["via"], number>)[];
+  chain: ({ agent_id: string; name: string } & Partial<Heard>)[];
+  links: ({ agent_id: string } & Heard)[];
+}
+export interface Spread {
+  names: Record<string, string>;
+  events: SpreadEvent[];
+}
+export interface Health {
+  answers: number;
+  checks: {
+    key: string;
+    label: string;
+    value: number;
+    ok: boolean;
+    text: string;
+    fix: string;
+  }[];
+}
+export interface NetworkData {
+  agents: Participant[];
+  ties: [string, string][];
+  talk: {
+    from: string;
+    to: string;
+    cycle: number;
+    event: number | null;
+    words: string;
+  }[];
+  trust: {
+    from: string;
+    to: string;
+    cycle: number;
+    kind: string;
+    words: string;
+  }[];
+}
+
+// ─── Talking to agents ───────────────────────────────────────────────────────
+
+export interface Interview {
+  id: number;
+  agent_id: string;
+  agent_name: string;
+  run_id: string | null;
+  cycle: number | null;
+  question: string;
+  answer: string;
+  model: string | null;
+  created_at: string;
+}
+export interface Poll {
+  id: string;
+  run_id: string | null;
+  cycle: number | null;
+  question: string;
+  options: string[];
+  audience: { countries?: string[]; roles?: string[]; count?: number };
+  status: "queued" | "running" | "completed" | "stopped" | "failed";
+  error: string | null;
+  asked: number;
+  answered: number;
+  model: string | null;
+  created_at: string;
+}
+export interface PollResult extends Poll {
+  results: {
+    option: string;
+    count: number;
+    share: number;
+    low: number;
+    high: number;
+  }[];
+  groups: { by: string; value: string; n: number; counts: number[] }[];
+  answers: {
+    agent_id: string;
+    agent_name: string;
+    agent_role: string;
+    agent_region: string;
+    choice: number;
+    reason: string;
+  }[];
+}
+export interface Evidence {
+  run_id: string;
+  run: Run;
+  agent_id: string | null;
+  captured_at: string;
+  method: "model" | "records";
+  model: string | null;
+  /** The records a model pointed at, best first, and the words in them that answer the question. */
+  picked?: { ref: string; words: string }[];
+  response: string;
+  responses: number;
+  respondents: number;
+  link_count: number;
+  limit: number;
+  cycles: {
+    cycle: number;
+    responses: number;
+    migrating: number;
+    trust_fell: number;
+  }[];
+  changes: {
+    cycle: number;
+    paired: number;
+    entered: number;
+    exited: number;
+    new_declines: number;
+  }[];
+  limitations: string[];
+  sources: {
+    ref: string;
+    score: number | null;
+    snippet: string;
+    meta: {
+      response_id: number;
+      agent_id: string;
+      agent_name: string;
+      agent_region: string;
+      cycle: number;
+    };
+  }[];
+  related_edges: {
+    ref: string;
+    id: number;
+    cycle: number;
+    source: string;
+    source_name?: string;
+    target: string;
+    target_name?: string;
+    relation_type: string;
+    context?: string;
+  }[];
+  /** For a branch: how it differs from the unchanged run. Findings kept earlier lack it. */
+  comparison?: {
+    cycle: number;
+    finding: string;
+    effects: (Effect & { ref: string })[];
+    pairs: ({
+      ref: string;
+      agent_id: string;
+      name: string;
+      role: string;
+    } & Record<
+      "changed" | "control",
+      { state: string; words: string } | null
+    >)[];
+  } | null;
+}
+
+/** One thing asked in the workbench, with everything needed to show it again. */
+export type Entry = { key: string; question: string; created_at: string } & (
+  | { kind: "ask"; evidence: Evidence }
+  | { kind: "interview"; cycle: number | null; answers: Interview[] }
+  | { kind: "poll"; cycle: number | null; polls: PollResult[] }
+);
+
+// ─── Server state ────────────────────────────────────────────────────────────
+
+export interface Options {
+  max_cycles: number;
+  max_population: number;
+  steps: string[];
+  news: string[];
+  emotions: string[];
+  moods: Record<string, number>;
+  countries: string[];
+  roles: string[];
+  characters: Record<string, string>;
+  traits: Record<string, Record<string, string>>;
+  sample_study: boolean;
+}
+export interface Status {
+  is_running: boolean;
+  stopping: boolean;
+  queue: string[];
+  run_id: string | null;
+  current_event: string;
+  label?: string | null;
+  arm?: Run["arm"];
+  current_cycle: number;
+  total_cycles: number;
+  completed_agents: number;
+  total_agents: number;
+  first_cycle?: number;
+  missing?: number;
+  phase?: "idle" | "people" | "news" | "answers";
+  seconds_per_answer?: number | null;
+  eta_seconds?: number | null;
+  latest?: {
+    agent_id: string;
+    name: string;
+    emotion: string;
+    text: string;
+    leaving: boolean;
+  }[];
+}
+export interface PersonaStatus {
+  total: number;
+  completed: number;
+  failed: number;
+  pending: number;
+  in_progress: number;
+  estimated_time_remaining: number | null;
+  current_agents: string[];
+  recently_failed: { name: string; error: string }[];
+}
+export interface ModelHealth {
+  provider: string;
+  model: string;
+  status: "healthy" | "missing_model" | "unhealthy";
+  detail: string | null;
+  download: {
+    model: string;
+    status: "downloading" | "done" | "failed";
+    percent: number;
+    error: string | null;
+  } | null;
+}
+export interface Stats {
+  llm: ModelHealth;
+  hardware: { cpu_usage: number; ram_usage: number; ram_total_gb: number };
+  backend: { memory_mb: number; uptime_seconds: number };
+  agents: number;
+}
+export interface Settings {
+  model: string;
+  temperature: number;
+  max_tokens: number;
+  concurrency: number;
+  provider: string;
+  server: string;
+  has_key: boolean;
+  defaults: Pick<
+    Settings,
+    "model" | "temperature" | "max_tokens" | "concurrency"
+  >;
+  limits: Record<
+    "temperature" | "max_tokens" | "concurrency",
+    [min: number, max: number]
+  >;
+  calls: number;
+  seconds_per_call: number | null;
+  tokens_per_second: number | null;
 }

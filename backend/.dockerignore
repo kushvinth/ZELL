@@ -1,0 +1,7 @@
+.venv
+**/__pycache__
+.ruff_cache
+.env*
+*.db*
+agents_data
+tests
