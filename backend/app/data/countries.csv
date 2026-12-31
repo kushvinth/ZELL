@@ -1,0 +1,225 @@
+code,name,continent,population,lat,lon,aliases
+AF,Afghanistan,Asia,43844111,33.0,65.0,
+AX,Aland Islands,Europe,26711,60.19,20.23,
+AL,Albania,Europe,2349622,41.0,20.0,
+DZ,Algeria,Africa,47435312,28.0,3.0,
+AS,American Samoa,Oceania,46029,-14.33,-170.0,
+AD,Andorra,Europe,82904,42.5,1.6,
+AO,Angola,Africa,39040039,-12.5,18.5,
+AI,Anguilla,North America,13254,18.25,-63.17,
+AG,Antigua and Barbuda,North America,94209,17.05,-61.8,
+AR,Argentina,South America,45851378,-34.0,-64.0,
+AM,Armenia,Asia,3086600,40.0,45.0,
+AW,Aruba,North America,109545,12.5,-69.97,
+AU,Australia,Oceania,27611026,-27.0,133.0,
+AT,Austria,Europe,9206585,47.33,13.33,
+AZ,Azerbaijan,Asia,10243620,40.5,47.5,
+BS,Bahamas,North America,403033,24.25,-76.0,"Bahamas, The|The Bahamas"
+BH,Bahrain,Asia,1603260,26.0,50.55,
+BD,Bangladesh,Asia,175686899,24.0,90.0,
+BB,Barbados,North America,282623,13.17,-59.53,
+BY,Belarus,Europe,9082690,53.0,28.0,
+BE,Belgium,Europe,11919402,50.83,4.0,
+BZ,Belize,North America,422924,17.25,-88.75,
+BJ,Benin,Africa,14814460,9.5,2.25,
+BM,Bermuda,North America,64555,32.33,-64.75,
+BT,Bhutan,Asia,796682,27.5,90.5,
+BO,Bolivia,South America,12581843,-17.0,-65.0,
+BQ,"Bonaire, Saint Eustatius and Saba",North America,18012,15.78,-64.82,"Bonaire, Sint Eustatius and Saba"
+BA,Bosnia and Herzegovina,Europe,3140095,44.0,18.0,Bosnia
+BW,Botswana,Africa,2562122,-22.0,24.0,
+BR,Brazil,South America,212812405,-10.0,-55.0,
+BN,Brunei,Asia,466330,4.5,114.67,Brunei Darussalam
+BG,Bulgaria,Europe,6430284,43.0,25.0,
+BF,Burkina Faso,Africa,24074580,13.0,-2.0,
+BI,Burundi,Africa,14390003,-3.5,30.0,
+CV,Cabo Verde,Africa,527326,16.0,-24.0,Cape Verde
+KH,Cambodia,Asia,17847982,13.0,105.0,
+CM,Cameroon,Africa,29879337,6.0,12.0,
+CA,Canada,North America,41651653,60.0,-95.0,
+KY,Cayman Islands,North America,75844,19.5,-80.5,
+CF,Central African Republic,Africa,5513282,7.0,21.0,
+TD,Chad,Africa,21003705,15.0,19.0,
+CL,Chile,South America,19859921,-30.0,-71.0,
+CN,China,Asia,1406585000,35.0,105.0,Mainland China|PRC
+CO,Colombia,South America,53425635,4.0,-72.0,
+KM,Comoros,Africa,882847,-12.17,44.25,
+CR,Costa Rica,North America,5152950,10.0,-84.0,
+HR,Croatia,Europe,3874993,45.17,15.5,
+CU,Cuba,North America,10937203,21.5,-80.0,
+CY,Cyprus,Europe,1370754,35.0,33.0,
+CZ,Czechia,Europe,10912670,49.75,15.5,Czech Republic
+CD,Democratic Republic of the Congo,Africa,112832473,0.0,25.0,"Congo, Dem. Rep.|Congo-Kinshasa|DR Congo|DRC"
+DK,Denmark,Europe,6009169,56.0,10.0,
+DJ,Djibouti,Africa,1184076,11.5,43.0,
+DM,Dominica,North America,65871,15.42,-61.33,
+DO,Dominican Republic,North America,11520487,19.0,-70.67,
+EC,Ecuador,South America,18289896,-2.0,-77.5,
+EG,Egypt,Africa,118365995,27.0,30.0,"Egypt, Arab Rep."
+SV,El Salvador,North America,6365503,13.83,-88.92,
+GQ,Equatorial Guinea,Africa,1938431,2.0,10.0,
+ER,Eritrea,Africa,3607003,15.0,39.0,
+EE,Estonia,Europe,1365370,59.0,26.0,
+SZ,Eswatini,Africa,1256174,-26.5,31.5,Swaziland
+ET,Ethiopia,Africa,135472051,8.0,38.0,
+FO,Faroe Islands,Europe,54862,62.0,-7.0,
+FJ,Fiji,Oceania,933154,-18.0,175.0,Fiji Islands
+FI,Finland,Europe,5644426,64.0,26.0,
+FR,France,Europe,68997455,46.0,2.0,
+PF,French Polynesia,Oceania,282465,-15.0,-140.0,
+GA,Gabon,Africa,2593130,-1.0,11.75,
+GM,Gambia,Africa,2822093,13.47,-16.57,"Gambia, The|The Gambia"
+GE,Georgia,Asia,3935766,42.0,43.5,
+DE,Germany,Europe,83522129,51.0,9.0,
+GH,Ghana,Africa,35064272,8.0,-2.0,
+GR,Greece,Europe,10369461,39.0,22.0,
+GL,Greenland,North America,56831,72.0,-40.0,
+GD,Grenada,North America,117303,12.12,-61.67,
+GP,Guadeloupe,North America,443000,16.25,-61.58,
+GU,Guam,Oceania,168999,13.47,144.78,
+GT,Guatemala,North America,18687881,15.5,-90.25,
+GG,Guernsey,Europe,65228,49.5,-2.56,
+GN,Guinea,Africa,15099727,11.0,-10.0,
+GW,Guinea-Bissau,Africa,2249515,12.0,-15.0,
+GY,Guyana,South America,835986,5.0,-59.0,
+HT,Haiti,North America,11906095,19.0,-72.42,
+HN,Honduras,North America,11005850,15.0,-86.5,
+HK,Hong Kong,Asia,7498900,22.25,114.17,"Hong Kong S.A.R.|Hong Kong SAR, China"
+HU,Hungary,Europe,9513965,47.0,20.0,
+IS,Iceland,Europe,391884,65.0,-18.0,
+IN,India,Asia,1463865525,20.0,77.0,
+ID,Indonesia,Asia,285721236,-5.0,120.0,
+IR,Iran,Asia,92417681,32.0,53.0,"Iran, Islamic Rep."
+IQ,Iraq,Asia,47020774,33.0,44.0,
+IE,Ireland,Europe,5475422,53.0,-8.0,
+IM,Isle of Man,Europe,84118,54.23,-4.55,Man (Isle of)
+IL,Israel,Asia,10122800,31.5,34.75,
+IT,Italy,Europe,58943146,42.83,12.83,
+CI,Ivory Coast,Africa,32711547,8.0,-5.0,Cote d Ivoire|Cote d'Ivoire
+JM,Jamaica,North America,2837077,18.25,-77.5,
+JP,Japan,Asia,123366734,36.0,138.0,
+JE,Jersey,Europe,90812,49.21,-2.13,
+JO,Jordan,Asia,11520684,31.0,36.0,
+KZ,Kazakhstan,Asia,20843754,48.0,68.0,
+KE,Kenya,Africa,57532493,1.0,38.0,
+KI,Kiribati,Oceania,136488,1.42,173.0,
+XK,Kosovo,Europe,1583956,42.52,20.87,
+KW,Kuwait,Asia,4865298,29.34,47.66,
+KG,Kyrgyzstan,Asia,7343064,41.0,75.0,Kyrgyz Republic
+LA,Laos,Asia,7873046,18.0,105.0,Lao PDR
+LV,Latvia,Europe,1852831,57.0,25.0,
+LB,Lebanon,Asia,5849421,33.83,35.83,
+LS,Lesotho,Africa,2363325,-29.5,28.5,
+LR,Liberia,Africa,5731206,6.5,-9.5,
+LY,Libya,Africa,7458555,25.0,17.0,
+LI,Liechtenstein,Europe,41057,47.17,9.53,
+LT,Lithuania,Europe,2889128,56.0,24.0,
+LU,Luxembourg,Europe,686466,49.75,6.17,
+MG,Madagascar,Africa,32740678,-20.0,47.0,
+MW,Malawi,Africa,22216120,-13.5,34.0,
+MY,Malaysia,Asia,35977838,2.5,112.5,
+MV,Maldives,Asia,529676,3.25,73.0,
+ML,Mali,Africa,25198821,17.0,-4.0,
+MT,Malta,Europe,581252,35.83,14.58,
+MH,Marshall Islands,Oceania,36282,9.0,168.0,
+MQ,Martinique,North America,432900,14.67,-61.0,
+MR,Mauritania,Africa,5315065,20.0,-12.0,
+MU,Mauritius,Africa,1243741,-20.28,57.55,
+YT,Mayotte,Africa,279471,-12.83,45.17,
+MX,Mexico,North America,131946900,23.0,-102.0,
+FM,Micronesia,Oceania,113683,6.92,158.25,"Micronesia, Fed. Sts."
+MD,Moldova,Europe,2377108,47.0,29.0,
+MC,Monaco,Europe,38341,43.73,7.4,
+MN,Mongolia,Asia,3572835,46.0,105.0,
+ME,Montenegro,Europe,623115,42.0,19.0,
+MS,Montserrat,North America,9341,16.75,-62.2,
+MA,Morocco,Africa,38430770,32.0,-5.0,
+MZ,Mozambique,Africa,35631653,-18.25,35.0,
+MM,Myanmar,Asia,54850648,22.0,98.0,Burma
+NA,Namibia,Africa,3092816,-22.0,17.0,
+NR,Nauru,Oceania,12025,-0.53,166.92,Naoero
+NP,Nepal,Asia,29618118,28.0,84.0,
+NL,Netherlands,Europe,18087118,52.5,5.75,Holland|The Netherlands
+NC,New Caledonia,Oceania,295333,-21.5,165.5,
+NZ,New Zealand,Oceania,5324700,-41.0,174.0,Aotearoa
+NI,Nicaragua,North America,7007502,13.0,-85.0,
+NE,Niger,Africa,27917831,16.0,8.0,
+NG,Nigeria,Africa,237527782,10.0,8.0,
+NU,Niue,Oceania,2166,-19.03,-169.87,
+KP,North Korea,Asia,26571036,40.0,127.0,"DPRK|Korea, Dem. People's Rep."
+MK,North Macedonia,Europe,1820509,41.83,22.0,Macedonia
+NO,Norway,Europe,5610870,62.0,10.0,
+OM,Oman,Asia,5494691,21.0,57.0,
+PK,Pakistan,Asia,255219554,30.0,70.0,
+PW,Palau,Oceania,17663,7.5,134.5,
+PS,Palestinian Territory,Asia,5413596,32.0,35.25,Gaza|Palestine|Palestinian Territory Occupied|West Bank|West Bank and Gaza
+PA,Panama,North America,4571189,9.0,-80.0,
+PG,Papua New Guinea,Oceania,10762817,-6.0,147.0,PNG
+PY,Paraguay,South America,7013078,-23.0,-58.0,
+PE,Peru,South America,34576665,-10.0,-76.0,
+PH,Philippines,Asia,116786962,13.0,122.0,
+PL,Poland,Europe,36415130,52.0,20.0,
+PT,Portugal,Europe,11405627,39.5,-8.0,
+PR,Puerto Rico,North America,3184835,18.25,-66.5,Puerto Rico (US)
+QA,Qatar,Asia,2873401,25.5,51.25,
+CG,Republic of the Congo,Africa,6484437,-1.0,15.0,"Congo|Congo, Rep.|Congo-Brazzaville"
+RE,Reunion,Africa,776948,-21.1,55.6,
+RO,Romania,Europe,19042237,46.0,25.0,
+RU,Russia,Europe,143513328,60.0,100.0,Russian Federation
+RW,Rwanda,Africa,14569341,-2.0,30.0,
+SH,Saint Helena,Africa,7460,-15.93,-5.7,
+KN,Saint Kitts and Nevis,North America,46922,17.33,-62.75,St. Kitts and Nevis
+LC,Saint Lucia,North America,180149,13.88,-61.13,St. Lucia
+VC,Saint Vincent and the Grenadines,North America,99924,13.25,-61.2,St. Vincent and the Grenadines
+WS,Samoa,Oceania,219306,-13.58,-172.33,
+SM,San Marino,Europe,34109,43.77,12.42,
+ST,Sao Tome and Principe,Africa,240254,1.0,7.0,
+SA,Saudi Arabia,Asia,36973555,25.0,45.0,Saudi
+SN,Senegal,Africa,18931966,14.0,-14.0,
+RS,Serbia,Europe,6549901,44.0,21.0,
+SC,Seychelles,Africa,122730,-4.58,55.67,
+SL,Sierra Leone,Africa,8819794,8.5,-11.5,
+SG,Singapore,Asia,6111175,1.37,103.8,
+SK,Slovakia,Europe,5414429,48.67,19.5,Slovak Republic
+SI,Slovenia,Europe,2132979,46.0,15.0,
+SB,Solomon Islands,Oceania,838645,-8.0,159.0,
+SO,Somalia,Africa,19654739,10.0,49.0,"Somalia, Fed. Rep."
+ZA,South Africa,Africa,64747319,-29.0,24.0,RSA
+KR,South Korea,Asia,51684564,37.0,127.5,"Korea|Korea, Rep.|Republic of Korea"
+SS,South Sudan,Africa,12188788,8.0,30.0,
+ES,Spain,Europe,49359198,40.0,-4.0,
+LK,Sri Lanka,Asia,21756000,7.0,81.0,Ceylon
+SD,Sudan,Africa,51662147,15.0,30.0,
+SR,Suriname,South America,639850,4.0,-56.0,
+SE,Sweden,Europe,10596620,62.0,15.0,
+CH,Switzerland,Europe,9087659,47.0,8.0,
+SY,Syria,Asia,25731836,35.0,38.0,Syrian Arab Republic
+TW,Taiwan,Asia,23451837,23.5,121.0,Republic of China
+TJ,Tajikistan,Asia,10786734,39.0,71.0,
+TZ,Tanzania,Africa,70545865,-6.0,35.0,
+TH,Thailand,Asia,71619863,15.0,100.0,
+TL,Timor Leste,Oceania,1418517,-8.55,125.52,Timor-Leste
+TG,Togo,Africa,8591626,8.0,1.17,
+TO,Tonga,Oceania,103742,-20.0,-175.0,
+TT,Trinidad and Tobago,North America,1367764,11.0,-61.0,Trinidad
+TN,Tunisia,Africa,12348573,34.0,9.0,
+TR,Turkey,Asia,85878556,39.0,35.0,Turkiye
+TM,Turkmenistan,Asia,7618847,40.0,60.0,
+TC,Turks and Caicos Islands,North America,46855,21.75,-71.58,
+TV,Tuvalu,Oceania,9492,-8.0,178.0,
+VI,U.S. Virgin Islands,North America,103792,18.33,-64.83,Virgin Islands (U.S.)|Virgin Islands (US)
+UG,Uganda,Africa,51384894,1.0,32.0,
+UA,Ukraine,Europe,38980376,49.0,32.0,
+AE,United Arab Emirates,Asia,11513149,24.0,54.0,Emirates|UAE|the Emirates
+GB,United Kingdom,Europe,69502000,54.0,-2.0,Britain|Great Britain|UK
+US,United States,North America,341784857,38.0,-97.0,America|US|USA|United States of America|the States
+UM,United States Minor Outlying Islands,Oceania,0,19.28,166.6,
+UY,Uruguay,South America,3384688,-33.0,-56.0,
+UZ,Uzbekistan,Asia,37053428,41.0,64.0,
+VU,Vanuatu,Oceania,335169,-16.0,167.0,
+VE,Venezuela,South America,28516896,8.0,-66.0,"Venezuela, RB"
+VN,Vietnam,Asia,101598527,16.0,106.0,Viet Nam
+WF,Wallis and Futuna,Oceania,16025,-13.3,-176.2,Wallis and Futuna Islands
+YE,Yemen,Asia,41773878,15.0,48.0,"Yemen, Rep."
+ZM,Zambia,Africa,21913874,-15.0,30.0,
+ZW,Zimbabwe,Africa,16950795,-20.0,30.0,

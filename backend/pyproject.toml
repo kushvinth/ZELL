@@ -10,6 +10,7 @@ dependencies = [
     "psutil>=5.9.0",
     "faker>=24.0.0",
     "matplotlib>=3.9.0",
+    "python-dotenv>=1.2.2",
 ]
 
 [tool.setuptools.packages.find]
@@ -19,6 +20,7 @@ exclude = ["agents_data*"]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pre-commit>=4.5.1",
     "ruff>=0.15.9",
 ]

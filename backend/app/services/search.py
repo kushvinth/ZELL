@@ -1,432 +1,193 @@
-"""
-Pure-Python TF-IDF Cosine Similarity Search Engine.
-No external dependencies — uses only stdlib math and collections.
-Also provides fuzzy string matching via difflib for admin keyword searches.
+"""Word search over recorded answers: TF-IDF cosine similarity on an inverted index.
+
+Scores measure shared words, not meaning. Misspelled words fall back to the closest
+word that agents actually used.
 """
 
+from __future__ import annotations
+
+import logging
 import math
 import re
-import logging
-from typing import List, Dict, Any, Optional, Tuple
-from collections import Counter
-from difflib import SequenceMatcher
+from collections import Counter, defaultdict
+from difflib import get_close_matches
+from threading import Lock
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# ─── Tokenizer ───────────────────────────────────────────────────────────────
-
-STOPWORDS = {
-    "a",
-    "an",
-    "the",
-    "and",
-    "or",
-    "but",
-    "in",
-    "on",
-    "at",
-    "to",
-    "for",
-    "of",
-    "with",
-    "by",
-    "from",
-    "as",
-    "is",
-    "was",
-    "are",
-    "were",
-    "be",
-    "been",
-    "being",
-    "have",
-    "has",
-    "had",
-    "do",
-    "does",
-    "did",
-    "will",
-    "would",
-    "could",
-    "should",
-    "may",
-    "might",
-    "must",
-    "shall",
-    "can",
-    "i",
-    "my",
-    "me",
-    "we",
-    "our",
-    "you",
-    "your",
-    "he",
-    "she",
-    "it",
-    "they",
-    "his",
-    "her",
-    "its",
-    "their",
-    "this",
-    "that",
-    "these",
-    "those",
-    "not",
-    "no",
-    "so",
-    "if",
-    "then",
-    "than",
-    "when",
-    "what",
-    "who",
-    "which",
-    "how",
-    "all",
-    "any",
-    "each",
-    "every",
-    "both",
-    "few",
-    "more",
-    "most",
-    "other",
-    "into",
-    "about",
-    "up",
-    "out",
-    "over",
-    "after",
-    "before",
-    "just",
-    "now",
-    "also",
-    "only",
-    "very",
-    "well",
-    "even",
-    "still",
-    "again",
-    "never",
-}
+STOPWORDS = frozenset(
+    "a about after again all also am an and any are as at be been before being both but by can "
+    "could did do does each even every few for from had has have he her his how i if in into is "
+    "it its just may me might more most must my never no not now of on only or other our out over "
+    "shall she should so still than that the their them then there these they this those to up us "
+    "very was we well were what when which who will with would you your".split()
+)
 
 
-def _tokenize(text: str) -> List[str]:
-    """Lowercase, strip punctuation, remove stopwords, return token list."""
-    text = text.lower()
-    tokens = re.findall(r"[a-z']+", text)
-    return [t for t in tokens if t not in STOPWORDS and len(t) > 2]
+def _stem(word: str) -> str:
+    """Drop common English endings, so “shuttles” finds “shuttle”."""
+    for ending in ("ing", "ed", "es", "s", "e"):
+        if word.endswith(ending) and len(word) - len(ending) >= 3:
+            return word[: -len(ending)]
+    return word
 
 
-# ─── TF-IDF Engine ───────────────────────────────────────────────────────────
+def _terms(text: str) -> list[tuple[str, str]]:
+    """(stem, original word) pairs, leaving out words that carry no topic."""
+    return [
+        (_stem(w), w)
+        for w in re.findall(r"[^\W\d_]{2,}", text.casefold())
+        if w not in STOPWORDS
+    ]
 
 
 class TFIDFIndex:
-    """
-    In-memory TF-IDF index for fast cosine similarity search.
-
-    Each document is stored as a {token: tf_idf_weight} vector.
-    At query time we compute cosine similarity against all docs.
-    """
-
-    def __init__(self):
-        # doc_id -> {"tokens": Counter, "tf_idf": dict, "meta": dict}
-        self._docs: Dict[str, Dict[str, Any]] = {}
-        # token -> set of doc_ids containing it (for IDF calculation)
-        self._df: Dict[str, int] = {}
-        self._dirty = True  # re-compute IDF on next search
+    def __init__(self) -> None:
+        self._docs: dict[str, tuple[str, dict[str, Any], dict[str, float]]] = {}
+        self._holders: dict[str, set[str]] = defaultdict(set)
+        self._words: dict[str, str] = {}  # stem -> a word it came from
+        self._lock = Lock()
 
     def add_document(
-        self, doc_id: str, text: str, meta: Optional[Dict[str, Any]] = None
+        self, doc_id: str, text: str, meta: dict[str, Any] | None = None
     ) -> None:
-        """Add or replace a document in the index."""
-        tokens = _tokenize(text)
-        if not tokens:
-            return
+        """Add or replace a document."""
+        terms = _terms(text)
+        counts = Counter(stem for stem, _ in terms)
+        with self._lock:
+            for stem in self._docs.get(doc_id, ("", {}, {}))[2]:
+                self._holders[stem].discard(doc_id)
+            self._docs[doc_id] = (
+                text,
+                meta or {},
+                {stem: n / len(terms) for stem, n in counts.items()},
+            )
+            for stem, word in terms:
+                self._holders[stem].add(doc_id)
+                self._words.setdefault(stem, word)
 
-        tf = Counter(tokens)
-        total = len(tokens)
-        # Raw TF (normalised by doc length)
-        tf_norm = {t: count / total for t, count in tf.items()}
-
-        self._docs[doc_id] = {
-            "tokens": tf_norm,
-            "tf_idf": {},  # filled lazily
-            "meta": meta or {},
-            "raw_text": text,
-        }
-
-        # Update document frequency
-        for t in set(tokens):
-            self._df[t] = self._df.get(t, 0) + 1
-
-        self._dirty = True
-
-    def _compute_tf_idf(self) -> None:
-        """Recompute TF-IDF weights for all docs (called before search)."""
-        N = len(self._docs)
-        if N == 0:
-            return
-
-        for doc_id, doc in self._docs.items():
-            tf_idf = {}
-            for token, tf in doc["tokens"].items():
-                df = self._df.get(token, 1)
-                idf = math.log((N + 1) / (df + 1)) + 1.0  # smoothed IDF
-                tf_idf[token] = tf * idf
-            doc["tf_idf"] = tf_idf
-
-        self._dirty = False
-
-    def _cosine_similarity(
-        self, vec_a: Dict[str, float], vec_b: Dict[str, float]
-    ) -> float:
-        """Compute cosine similarity between two sparse TF-IDF vectors."""
-        if not vec_a or not vec_b:
-            return 0.0
-
-        dot = sum(vec_a.get(t, 0.0) * w for t, w in vec_b.items())
-        norm_a = math.sqrt(sum(v**2 for v in vec_a.values()))
-        norm_b = math.sqrt(sum(v**2 for v in vec_b.values()))
-
-        if norm_a == 0 or norm_b == 0:
-            return 0.0
-        return dot / (norm_a * norm_b)
+    def correct(self, query: str) -> tuple[list[tuple[str, str]], str | None]:
+        """Query terms, with unknown words replaced by the closest known one."""
+        out, changed = [], False
+        with self._lock:
+            for stem, word in _terms(query):
+                if not self._holders.get(stem):
+                    known = [w for s, w in self._words.items() if self._holders.get(s)]
+                    close = [w for w in known if len(word) > 3 and w.startswith(word)][
+                        :1
+                    ]
+                    close = close or get_close_matches(word, known, 1, 0.75)
+                    if close:
+                        stem, word, changed = _stem(close[0]), close[0], True
+                out.append((stem, word))
+        return out, " ".join(w for _, w in out) if changed else None
 
     def search(
         self,
         query: str,
-        top_k: int = 20,
-        filter_meta: Optional[Dict[str, Any]] = None,
-    ) -> List[Dict[str, Any]]:
-        """
-        Search the index using cosine similarity.
-
-        Args:
-            query: Natural language query string
-            top_k: Number of results to return
-            filter_meta: Optional dict of meta key->value filters
-
-        Returns:
-            List of result dicts with keys: doc_id, score, meta, snippet
-        """
-        if self._dirty:
-            self._compute_tf_idf()
-
-        query_tokens = _tokenize(query)
-        if not query_tokens:
-            return []
-
-        # Build query TF-IDF vector
-        q_tf = Counter(query_tokens)
-        total_q = len(query_tokens)
-        q_vec: Dict[str, float] = {}
-        for t, count in q_tf.items():
-            tf = count / total_q
-            df = self._df.get(t, 1)
-            idf = math.log((len(self._docs) + 1) / (df + 1)) + 1.0
-            q_vec[t] = tf * idf
-
-        scores: List[Tuple[str, float]] = []
-        for doc_id, doc in self._docs.items():
-            # Apply meta filters
-            if filter_meta:
-                if not all(doc["meta"].get(k) == v for k, v in filter_meta.items()):
+        top_k: int | None = 20,
+        response_ids: set[int] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Best matches first. `response_ids` limits which answers can match."""
+        terms, _ = self.correct(query)
+        counts = Counter(stem for stem, _ in terms)
+        with self._lock:
+            total = len(self._docs)
+            idf = {
+                stem: math.log((total + 1) / (len(holders) + 1)) + 1
+                for stem, holders in self._holders.items()
+                if holders
+            }
+            wanted = {s: n * idf[s] for s, n in counts.items() if s in idf}
+            size = math.sqrt(sum(v * v for v in wanted.values()))
+            scores = []
+            for doc_id in {d for s in wanted for d in self._holders[s]}:
+                _, meta, weights = self._docs[doc_id]
+                if (
+                    response_ids is not None
+                    and meta.get("response_id") not in response_ids
+                ):
                     continue
-            score = self._cosine_similarity(q_vec, doc["tf_idf"])
-            if score > 0:
-                scores.append((doc_id, score))
-
-        scores.sort(key=lambda x: -x[1])
-
-        results = []
-        for doc_id, score in scores[:top_k]:
-            doc = self._docs[doc_id]
-            snippet = _extract_snippet(doc["raw_text"], query_tokens)
-            results.append(
-                {
-                    "doc_id": doc_id,
-                    "score": round(score, 4),
-                    "meta": doc["meta"],
-                    "snippet": snippet,
-                }
-            )
-        return results
+                dot = sum(weights.get(s, 0) * idf[s] * v for s, v in wanted.items())
+                length = math.sqrt(sum((w * idf[s]) ** 2 for s, w in weights.items()))
+                scores.append((dot / (length * size), doc_id))
+            scores.sort(key=lambda s: (-s[0], s[1]))
+            found = [
+                (score, *self._docs[doc_id][:2]) for score, doc_id in scores[:top_k]
+            ]
+        return [
+            {
+                "score": round(score, 4),
+                "meta": meta,
+                "snippet": snippet(text, {word for _, word in terms}),
+            }
+            for score, text, meta in found
+        ]
 
     def clear(self) -> None:
-        self._docs.clear()
-        self._df.clear()
-        self._dirty = True
+        with self._lock:
+            self._docs.clear()
+            self._holders.clear()
+            self._words.clear()
 
     def size(self) -> int:
         return len(self._docs)
 
 
-# ─── Snippet Extractor ────────────────────────────────────────────────────────
+def snippet(text: str, words: set[str], width: int = 220) -> str:
+    """The part of a text around its first match, cut between words."""
+    stems = {_stem(w) for w in words}
+    at = next(
+        (
+            m.start()
+            for m in re.finditer(r"[^\W\d_]{2,}", text)
+            if _stem(m[0].casefold()) in stems
+        ),
+        0,
+    )
+    if len(text) <= width:
+        return text
+    start = max(0, min(at - width // 3, len(text) - width))
+    cut = text[start : start + width]
+    if start:
+        cut = "…" + cut.split(" ", 1)[-1]
+    if start + width < len(text):
+        cut = cut.rsplit(" ", 1)[0] + "…"
+    return cut
 
 
-def _extract_snippet(text: str, query_tokens: List[str], window: int = 40) -> str:
-    """
-    Extract a ~80-character snippet from text centred around the best query match.
-    Returns the snippet with matched tokens wrapped in **bold** markers.
-    """
-    lower = text.lower()
-    best_pos = -1
-    for token in query_tokens:
-        idx = lower.find(token)
-        if idx != -1:
-            best_pos = idx
-            break
-
-    if best_pos == -1:
-        snippet_raw = text[:160]
-    else:
-        start = max(0, best_pos - window)
-        end = min(
-            len(text),
-            best_pos + window + len(query_tokens[0])
-            if query_tokens
-            else best_pos + window,
-        )
-        snippet_raw = (
-            ("..." if start > 0 else "")
-            + text[start:end]
-            + ("..." if end < len(text) else "")
-        )
-
-    # Bold matched tokens
-    for token in query_tokens:
-        pattern = re.compile(re.escape(token), re.IGNORECASE)
-        snippet_raw = pattern.sub(lambda m: f"**{m.group(0)}**", snippet_raw)
-
-    return snippet_raw
-
-
-# ─── Fuzzy Search ────────────────────────────────────────────────────────────
-
-
-def fuzzy_search(
-    query: str,
-    documents: List[Dict[str, Any]],
-    text_field: str = "text_content",
-    threshold: float = 0.3,
-    top_k: int = 20,
-) -> List[Dict[str, Any]]:
-    """
-    Fuzzy string matching using SequenceMatcher.
-
-    Args:
-        query: Search string
-        documents: List of dicts containing `text_field`
-        text_field: Key in each dict to search against
-        threshold: Minimum similarity ratio to include in results (0-1)
-        top_k: Max results to return
-
-    Returns:
-        Documents sorted by fuzzy match score, descending
-    """
-    query_lower = query.lower()
-    scored = []
-
-    for doc in documents:
-        text = doc.get(text_field, "")
-        if not text:
-            continue
-
-        text_lower = text.lower()
-
-        # Check for direct substring (fastest path)
-        if query_lower in text_lower:
-            ratio = 1.0
-        else:
-            ratio = SequenceMatcher(None, query_lower, text_lower[:500]).ratio()
-
-        if ratio >= threshold:
-            scored.append({**doc, "_fuzzy_score": round(ratio, 4)})
-
-    scored.sort(key=lambda x: -x["_fuzzy_score"])
-    return scored[:top_k]
-
-
-# ─── Global singleton index ───────────────────────────────────────────────────
-
-_global_index: Optional[TFIDFIndex] = None
+_global_index = TFIDFIndex()
 
 
 def get_search_index() -> TFIDFIndex:
-    """Get (or lazily create) the global TF-IDF index."""
-    global _global_index
-    if _global_index is None:
-        _global_index = TFIDFIndex()
     return _global_index
 
 
-def index_response(
-    run_id: str,
-    response_id: int,
-    agent_id: str,
-    agent_name: str,
-    agent_role: str,
-    agent_region: str,
-    cycle: int,
-    text_content: str,
-) -> None:
-    """Add an agent response to the in-memory search index."""
-    idx = get_search_index()
-    doc_id = f"{run_id}:{response_id}"
-    idx.add_document(
-        doc_id=doc_id,
-        text=text_content,
-        meta={
-            "run_id": run_id,
-            "response_id": response_id,
-            "agent_id": agent_id,
-            "agent_name": agent_name,
-            "agent_role": agent_role,
-            "agent_region": agent_region,
-            "cycle": cycle,
+def search_responses(
+    query: str, response_ids: set[int] | None, limit: int | None = None
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Matches, plus the query that was used when words had to be corrected."""
+    index = get_search_index()
+    return index.search(query, limit, response_ids), index.correct(query)[1]
+
+
+def index_entry(entry: dict[str, Any]) -> None:
+    get_search_index().add_document(
+        str(entry["response_id"]),
+        entry["text_content"],
+        {
+            k: entry[k]
+            for k in ("run_id", "response_id", "agent_id", "agent_name", "cycle")
         },
     )
 
 
-def semantic_search(
-    query: str,
-    run_id: Optional[str] = None,
-    top_k: int = 20,
-) -> List[Dict[str, Any]]:
-    """
-    Run cosine similarity search against the in-memory index.
-    Optionally filter by run_id.
-    """
-    idx = get_search_index()
-    filter_meta = {"run_id": run_id} if run_id else None
-    return idx.search(query, top_k=top_k, filter_meta=filter_meta)
-
-
 def reload_index_from_db() -> int:
-    """
-    Rebuild the in-memory TF-IDF index from persisted search_index table.
-    Called on startup to restore the index after a server restart.
-    Returns number of entries loaded.
-    """
-    from app.simulation.db import get_search_entries
+    """Rebuild the index from saved answers. Returns how many there are."""
+    from app.simulation import db
 
-    idx = get_search_index()
-    idx.clear()
-
-    entries = get_search_entries()
-    for e in entries:
-        idx.add_document(
-            doc_id=f"{e['run_id']}:{e['response_id']}",
-            text=e["text_content"],
-            meta={
-                "run_id": e["run_id"],
-                "response_id": e["response_id"],
-                "agent_id": e["agent_id"],
-            },
-        )
-
-    logger.info(f"Search index reloaded from DB: {idx.size()} documents")
-    return idx.size()
+    get_search_index().clear()
+    for entry in db.get_search_entries():
+        index_entry(entry)
+    return get_search_index().size()

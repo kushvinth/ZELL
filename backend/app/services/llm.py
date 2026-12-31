@@ -1,436 +1,485 @@
-"""
-LLM service: Wraps local Ollama or configurable LLM backend.
-Handles agent reasoning via system prompts + context.
-Configurable via environment variables (no hardcoding).
-"""
+"""Language model client for Ollama and OpenAI-compatible servers."""
 
-import os
-import requests
+from __future__ import annotations
+
 import json
 import logging
+import os
+import re
+import threading
 import time
-from typing import Optional, Dict, Any
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Any
+from urllib.parse import urlsplit
+
+import requests
+
+from app.simulation import db
 
 logger = logging.getLogger(__name__)
 
+# Settings a person can change while ZELL runs. The server address and key stay
+# in the environment so the browser can never point requests somewhere else.
+EDITABLE = {
+    "model": (str, None, None),
+    "temperature": (float, 0.0, 2.0),
+    "max_tokens": (int, 100, 4000),
+    "concurrency": (int, 1, 32),
+}
 
-@dataclass
+
+class LLMError(RuntimeError):
+    """The model answered with something unusable."""
+
+
+class LLMUnavailable(LLMError):
+    """The model can't be reached at all, so retrying other agents won't help."""
+
+
+@dataclass(frozen=True)
 class LLMConfig:
-    """Configuration for LLM backend."""
-
-    provider: str  # "ollama" or "openai", "localai"
-    base_url: str  # e.g., "http://ollama:11434"
-    model: str  # e.g., "qwen2.5:1.5b-instruct"
-    timeout: int = 30  # Request timeout in seconds
-    max_tokens: int = 500  # Max tokens in response
-    temperature: float = 0.7  # Creativity (0-1)
-    top_p: float = 0.9  # Nucleus sampling
-
-
-class OllamaClient:
-    """Client for Ollama local LLM service."""
-
-    def __init__(self, config: LLMConfig):
-        """Initialize Ollama client."""
-        self.config = config
-        self.base_url = config.base_url.rstrip("/")
-        self.model = config.model
-        self.timeout = config.timeout
-        self.max_tokens = config.max_tokens
-        self.temperature = config.temperature
-        self.top_p = config.top_p
-
-        self._last_health_check_time = 0.0
-        self._last_health_status = False
-
-    def health_check(self) -> bool:
-        """Check if Ollama service is running. Throttled to once per 60 seconds."""
-        current_time = time.time()
-        if current_time - self._last_health_check_time < 60.0:
-            return self._last_health_status
-
-        try:
-            logger.info(f"Checking Ollama health at {self.base_url}...")
-            response = requests.get(
-                f"{self.base_url}/api/tags",
-                timeout=5,
-            )
-            is_healthy = response.status_code == 200
-            if (
-                is_healthy
-                and not self._last_health_status
-                and self._last_health_check_time > 0
-            ):
-                logger.info(f"Ollama health recovered: {response.status_code}")
-            elif not is_healthy:
-                logger.info(f"Ollama health check failed: {response.status_code}")
-
-            self._last_health_status = is_healthy
-            self._last_health_check_time = current_time
-            return is_healthy
-        except Exception as e:
-            if self._last_health_status or self._last_health_check_time == 0:
-                logger.error(f"Ollama health check failed: {e}")
-            self._last_health_status = False
-            self._last_health_check_time = current_time
-            return False
-
-    def pull_model(self) -> bool:
-        """Ensure model is downloaded. Returns True if successful."""
-        try:
-            logger.info(f"Pulling model {self.model}...")
-            response = requests.post(
-                f"{self.base_url}/api/pull",
-                json={"name": self.model},
-                timeout=300,  # Long timeout for download
-            )
-            if response.status_code == 200:
-                logger.info(f"Model {self.model} ready")
-                return True
-            else:
-                logger.error(f"Failed to pull model: {response.text}")
-                return False
-        except Exception as e:
-            logger.error(f"Model pull error: {e}")
-            return False
-
-    def list_models(self) -> list[Dict[str, Any]]:
-        """List models installed in Ollama."""
-        try:
-            response = requests.get(
-                f"{self.base_url}/api/tags",
-                timeout=10,
-            )
-            if response.status_code != 200:
-                raise RuntimeError(
-                    f"Ollama model listing failed with status {response.status_code}"
-                )
-
-            payload = response.json()
-            raw_models = payload.get("models", []) or []
-
-            models: list[Dict[str, Any]] = []
-            seen: set[str] = set()
-            for item in raw_models:
-                name = (item.get("name") or item.get("model") or "").strip()
-                if not name or name in seen:
-                    continue
-                seen.add(name)
-                models.append(
-                    {
-                        "name": name,
-                        "size_bytes": item.get("size"),
-                        "modified_at": item.get("modified_at"),
-                        "digest": item.get("digest"),
-                    }
-                )
-
-            return models
-        except Exception as e:
-            logger.error(f"Failed to list Ollama models: {e}")
-            raise RuntimeError(f"Unable to fetch Ollama models: {e}") from e
-
-    def set_model(self, name: str) -> None:
-        """Switch active runtime model for generation calls."""
-        self.model = name
-        self.config.model = name
-
-    def generate(
-        self,
-        system_prompt: str,
-        user_message: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        top_p: Optional[float] = None,
-    ) -> Optional[str]:
-        """Generate response from Ollama."""
-        try:
-            # Construct payload for Ollama
-            payload = {
-                "model": self.model,
-                "prompt": f"{system_prompt}\n\n{user_message}",
-                "stream": False,
-                "options": {
-                    "temperature": temperature
-                    if temperature is not None
-                    else self.temperature,
-                    "top_p": top_p if top_p is not None else self.top_p,
-                    "num_predict": max_tokens
-                    if max_tokens is not None
-                    else self.max_tokens,
-                },
-            }
-
-            start_time = time.time()
-            logger.info(
-                f"[OLLAMA] Calling {self.base_url}/api/generate with model '{self.model}'"
-            )
-
-            response = requests.post(
-                f"{self.base_url}/api/generate",
-                json=payload,
-                timeout=self.timeout,
-            )
-
-            duration = time.time() - start_time
-            logger.info(f"[OLLAMA] Status {response.status_code} in {duration:.2f}s")
-
-            if response.status_code == 200:
-                result = response.json()
-                response_text = result.get("response", "").strip()
-                logger.debug(f"Generated: {response_text[:100]}...")
-                return response_text
-            else:
-                logger.error(f"LLM failed: {response.text}")
-                return None
-        except Exception as e:
-            logger.error(f"LLM error: {e}")
-            return None
-
-    def generate_structured(
-        self,
-        system_prompt: str,
-        user_message: str,
-        response_format: Optional[str] = None,
-        **kwargs,
-    ) -> Optional[Dict[str, Any]]:
-        """Generate structured response."""
-        response_text = self.generate(system_prompt, user_message, **kwargs)
-        if not response_text:
-            return None
-
-        if response_format == "json":
-            try:
-                return json.loads(response_text)
-            except Exception:
-                return {"raw": response_text}
-        return {"response": response_text}
+    provider: str
+    base_url: str
+    model: str
+    api_key: str = ""
+    timeout: int = 1080
+    max_tokens: int = 700
+    temperature: float = 0.8
+    top_p: float = 0.95
+    context: int = 4096
+    concurrency: int = 4
 
 
-class LocalAIClient:
-    """Client for LocalAI (OpenAI-compatible) LLM service."""
+def config_from_env() -> LLMConfig:
+    # An .env file may name a setting and leave it empty.
+    def env(name: str, default: str) -> str:
+        return os.getenv(name) or default
 
-    def __init__(self, config: LLMConfig):
-        self.config = config
-        self.base_url = config.base_url.rstrip("/")
-        self.model = config.model
-        self.timeout = config.timeout
-        self.max_tokens = config.max_tokens
-        self.temperature = config.temperature
-        self.top_p = config.top_p
+    provider = env("LLM_PROVIDER", "ollama").lower()
+    url = env(
+        "LLM_BASE_URL",
+        "http://localhost:11434" if provider == "ollama" else "http://localhost:8080",
+    )
+    return LLMConfig(
+        provider=provider,
+        # OpenAI-style addresses are often copied with the version on the end.
+        base_url=re.sub(r"/v1/?$", "", url.rstrip("/")),
+        model=env("LLM_MODEL", "qwen2.5:1.5b-instruct"),
+        api_key=env("LLM_API_KEY", ""),
+        timeout=int(env("LLM_TIMEOUT", "1080")),
+        max_tokens=int(env("LLM_MAX_TOKENS", "700")),
+        temperature=float(env("LLM_TEMPERATURE", "0.8")),
+        top_p=float(env("LLM_TOP_P", "0.95")),
+        context=int(env("LLM_CONTEXT", "4096")),
+        concurrency=int(env("LLM_MAX_CONCURRENT", "4")),
+    )
 
-    def health_check(self) -> bool:
-        try:
-            res = requests.get(f"{self.base_url}/v1/models", timeout=5)
-            return res.status_code == 200
-        except Exception:
-            return False
 
-    def pull_model(self) -> bool:
-        return True
+def parse_json(text: str) -> dict[str, Any]:
+    """Read the first JSON object, ignoring reasoning or prose around it."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    start = text.find("{")
+    try:
+        if start < 0:
+            raise ValueError
+        value, _ = json.JSONDecoder(strict=False).raw_decode(text[start:])
+        if not isinstance(value, dict):
+            raise ValueError
+        return value
+    except ValueError:
+        raise LLMError("The model's answer wasn't valid JSON.") from None
 
-    def generate(
-        self,
-        system_prompt: str,
-        user_message: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        top_p: Optional[float] = None,
-    ) -> Optional[str]:
-        try:
-            payload = {
-                "model": self.model,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_message},
-                ],
-                "temperature": temperature
-                if temperature is not None
-                else self.temperature,
-                "top_p": top_p if top_p is not None else self.top_p,
-                "max_tokens": max_tokens if max_tokens is not None else self.max_tokens,
-                "stream": False,
-            }
-            res = requests.post(
-                f"{self.base_url}/v1/chat/completions",
-                json=payload,
-                timeout=self.config.timeout,
-            )
-            if res.status_code == 200:
-                return res.json()["choices"][0]["message"]["content"].strip()
-            return None
-        except Exception as e:
-            logger.error(f"LocalAI error: {e}")
-            return None
 
-    def generate_structured(
-        self,
-        system_prompt: str,
-        user_message: str,
-        response_format: str = "json",
-        **kwargs,
-    ) -> Optional[Dict[str, Any]]:
-        text = self.generate(system_prompt, user_message, **kwargs)
-        if not text:
-            return None
-        try:
-            return json.loads(text) if response_format == "json" else {"response": text}
-        except Exception:
-            return {"raw": text}
+def object_schema(fields: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": fields,
+        "required": list(fields),
+        "additionalProperties": False,
+    }
+
+
+def _without_lengths(rule: Any) -> Any:
+    if isinstance(rule, list):
+        return [_without_lengths(r) for r in rule]
+    if isinstance(rule, dict):
+        return {k: _without_lengths(v) for k, v in rule.items() if k != "maxLength"}
+    return rule
+
+
+_TYPES = {"string": str, "integer": int, "boolean": bool, "array": list}
+
+
+def _whole(text: str, limit: int) -> str:
+    """End a text that ran on at its last whole sentence, or failing that a word."""
+    if len(text) < limit:
+        return text
+    text = text[:limit]
+    end = max(text.rfind(mark) for mark in ".!?") + 1
+    return text[:end] if end > limit // 4 else text.rpartition(" ")[0] + "…"
+
+
+def _check(value: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
+    """Servers without schema support can return anything, so verify it here."""
+    for name, rule in fields.items():
+        item = value.get(name)
+        kind = _TYPES[rule["type"]]
+        if kind is int and isinstance(item, float) and item.is_integer():
+            item = value[name] = int(item)
+        if not isinstance(item, kind) or (kind is int and isinstance(item, bool)):
+            raise LLMError(f"The model's answer has no usable “{name}”.")
+        if "enum" in rule and item not in rule["enum"]:
+            raise LLMError(f"The model gave an unknown value for “{name}”.")
+        if "maxLength" in rule:
+            value[name] = _whole(item, rule["maxLength"])
+    return {name: value[name] for name in fields}
 
 
 class LLMService:
-    _instance: Optional["LLMService"] = None
-    _client: Optional[Any] = None
-
-    @classmethod
-    def initialize(cls, config: Optional[LLMConfig] = None) -> "LLMService":
-        if cls._instance is None:
-            if config is None:
-                config = LLMService._load_config_from_env()
-            cls._instance = LLMService(config)
-            cls._instance._setup_client()
-        return cls._instance
-
-    @staticmethod
-    def _load_config_from_env() -> LLMConfig:
-        provider = os.getenv("LLM_PROVIDER", "ollama").lower()
-        if provider in ["openai", "localai"]:
-            default_url = "http://localhost:8080"
-        else:
-            default_url = "http://localhost:11434"
-
-        return LLMConfig(
-            provider=provider,
-            base_url=os.getenv("LLM_BASE_URL", default_url),
-            model=os.getenv("LLM_MODEL", "qwen2.5:1.5b-instruct"),
-            timeout=int(os.getenv("LLM_TIMEOUT", "1080")),
-            max_tokens=int(os.getenv("LLM_MAX_TOKENS", "1000")),
-            temperature=float(os.getenv("LLM_TEMPERATURE", "0.7")),
-            top_p=float(os.getenv("LLM_TOP_P", "0.9")),
-        )
-
     def __init__(self, config: LLMConfig):
         self.config = config
+        self._defaults = config
+        self._slots = threading.BoundedSemaphore(config.concurrency)
+        self._health: tuple[float, dict[str, Any]] = (0.0, {})
+        self._modes = ["json_schema", "json_object", None]
+        self.download: dict[str, Any] | None = None
+        self.calls = 0
+        self.seconds = 0.0
+        self.output_tokens = 0
+        self._lock = threading.Lock()
+        self.configure(**db.get_setting("llm", {}))
 
-    def _setup_client(self) -> None:
-        if self.config.provider == "ollama":
-            LLMService._client = OllamaClient(self.config)
-            LLMService._client.pull_model()
-        else:
-            LLMService._client = LocalAIClient(self.config)
+    # ── Settings ─────────────────────────────────────────────────────────────
 
-    @classmethod
-    def get_instance(cls) -> "LLMService":
-        if cls._instance is None:
-            cls.initialize()
-        return cls._instance
+    def configure(self, **changes: Any) -> LLMConfig:
+        clean = {}
+        for name, value in changes.items():
+            if name not in EDITABLE or value is None:
+                continue
+            kind, low, high = EDITABLE[name]
+            value = kind(value)
+            if low is not None and not low <= value <= high:
+                raise ValueError(f"{name.replace('_', ' ')} must be {low} to {high}.")
+            if value != "":
+                clean[name] = value
+        if clean.get("concurrency", self.config.concurrency) != self.config.concurrency:
+            self._slots = threading.BoundedSemaphore(clean["concurrency"])
+        self.config = replace(self.config, **clean)
+        self._health = (0.0, {})
+        return self.config
+
+    def save_settings(self, **changes: Any) -> LLMConfig:
+        self.configure(**changes)
+        keep = {
+            name: getattr(self.config, name)
+            for name in EDITABLE
+            if getattr(self.config, name) != getattr(self._defaults, name)
+        }
+        db.set_setting("llm", keep)
+        return self.config
+
+    def reset_settings(self) -> LLMConfig:
+        self.configure(**{name: getattr(self._defaults, name) for name in EDITABLE})
+        db.set_setting("llm", {})
+        return self.config
+
+    def settings(self) -> dict[str, Any]:
+        address = urlsplit(self.config.base_url)
+        return {
+            **{name: getattr(self.config, name) for name in EDITABLE},
+            "provider": self.config.provider,
+            "server": f"{address.hostname}:{address.port}"
+            if address.port
+            else address.hostname,
+            "has_key": bool(self.config.api_key),
+            "defaults": {name: getattr(self._defaults, name) for name in EDITABLE},
+            "limits": {name: limits for name, (_, *limits) in EDITABLE.items()},
+            "calls": self.calls,
+            "seconds_per_call": round(self.seconds / self.calls, 2)
+            if self.calls
+            else None,
+            "tokens_per_second": round(self.output_tokens / self.seconds, 1)
+            if self.seconds
+            else None,
+        }
+
+    # ── Requests ─────────────────────────────────────────────────────────────
+
+    def _request(self, method: str, path: str, timeout: Any, **kwargs: Any):
+        headers = (
+            {"Authorization": f"Bearer {self.config.api_key}"}
+            if self.config.api_key
+            else {}
+        )
+        try:
+            return requests.request(
+                method,
+                self.config.base_url + path,
+                headers=headers,
+                timeout=timeout,
+                **kwargs,
+            )
+        except requests.ReadTimeout:
+            seconds = timeout[1] if isinstance(timeout, tuple) else timeout
+            raise LLMUnavailable(
+                f"The model server took longer than {seconds} seconds to answer."
+            ) from None
+        except requests.RequestException:
+            raise LLMUnavailable(
+                f"Can't reach the model server at {self.settings()['server']}."
+            ) from None
+
+    def _problem(self, response: requests.Response, model: str = "") -> LLMError:
+        try:
+            detail = response.json().get("error")
+            detail = detail.get("message") if isinstance(detail, dict) else detail
+        except (ValueError, AttributeError):
+            detail = None
+        detail = str(detail or response.reason or "no details")[:300]
+        code = response.status_code
+        if code == 404:
+            return LLMUnavailable(
+                f"“{model or self.config.model}” isn't available on the model server."
+            )
+        if code in (401, 403):
+            return LLMUnavailable("The model server rejected the API key.")
+        if code in (402, 429) or code >= 500:
+            return LLMUnavailable(f"The model server refused the request: {detail}")
+        return LLMError(f"The model server returned an error: {detail}")
+
+    def _read(self, reply: requests.Response, model: str = "") -> dict[str, Any]:
+        """What a server answered, or a problem that says what is wrong with it."""
+        try:
+            data = reply.json()
+        except ValueError:
+            data = None
+        # Some servers report a wrong address or a full queue with status 200.
+        if not reply.ok or (isinstance(data, dict) and data.get("error")):
+            raise self._problem(reply, model)
+        if not isinstance(data, dict):
+            raise LLMUnavailable(
+                f"The server at {self.settings()['server']} isn't a model server."
+            )
+        return data
+
+    def _ollama(
+        self, messages: list, options: dict, schema: dict | None
+    ) -> tuple[str, int]:
+        body = {
+            "model": options["model"],
+            "messages": messages,
+            "stream": False,
+            "think": False,
+            "options": {
+                "temperature": options["temperature"],
+                "top_p": options["top_p"],
+                "num_predict": options["max_tokens"],
+                "num_ctx": self.config.context,
+            },
+        }
+        if schema:
+            body["format"] = schema
+        if options["seed"] is not None:
+            body["options"]["seed"] = options["seed"]
+        reply = self._request("POST", "/api/chat", (5, self.config.timeout), json=body)
+        data = self._read(reply, options["model"])
+        text = (data.get("message") or {}).get("content") or ""
+        return text, data.get("eval_count", 0)
+
+    def _openai(
+        self, messages: list, options: dict, schema: dict | None
+    ) -> tuple[str, int]:
+        body = {
+            "model": options["model"],
+            "messages": messages,
+            "temperature": options["temperature"],
+            "top_p": options["top_p"],
+            "max_tokens": options["max_tokens"],
+        }
+        if options["seed"] is not None:
+            body["seed"] = options["seed"]
+        while True:
+            mode = self._modes[0] if schema else None
+            if mode == "json_schema":
+                # Strict mode elsewhere refuses length limits. They are applied to the reply.
+                shape = {
+                    "name": "reply",
+                    "schema": _without_lengths(schema),
+                    "strict": True,
+                }
+                body["response_format"] = {"type": mode, "json_schema": shape}
+            elif mode:
+                body["response_format"] = {"type": mode}
+            else:
+                body.pop("response_format", None)
+            reply = self._request(
+                "POST", "/v1/chat/completions", (5, self.config.timeout), json=body
+            )
+            if reply.status_code == 400 and "max_completion_tokens" in reply.text:
+                body["max_completion_tokens"] = body.pop("max_tokens", 700)
+                continue
+            # Not every server supports schemas. Remember what this one accepts.
+            if reply.status_code in (400, 422) and mode:
+                self._modes = self._modes[1:]
+                continue
+            data = self._read(reply, options["model"])
+            first = (data.get("choices") or [{}])[0]
+            text = (first.get("message") or {}).get("content") or ""
+            return text, (data.get("usage") or {}).get("completion_tokens", 0)
 
     def generate(
         self,
         system_prompt: str,
         user_message: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        top_p: Optional[float] = None,
-    ) -> Optional[str]:
-        if LLMService._client is None:
-            return None
-        return LLMService._client.generate(
-            system_prompt,
-            user_message,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            top_p=top_p,
-        )
+        *,
+        model: str | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        top_p: float | None = None,
+        seed: int | None = None,
+        schema: dict[str, Any] | None = None,
+        history: list[tuple[str, str]] = [],
+    ) -> str:
+        """Ask the model. Raises LLMError instead of returning an empty answer."""
+        cfg = self.config
+        messages = [{"role": "system", "content": system_prompt}]
+        for question, answer in history:
+            messages.append({"role": "user", "content": question})
+            messages.append({"role": "assistant", "content": answer})
+        messages.append({"role": "user", "content": user_message})
+        options = {
+            "model": model or cfg.model,
+            "max_tokens": max_tokens or cfg.max_tokens,
+            "temperature": cfg.temperature if temperature is None else temperature,
+            "top_p": cfg.top_p if top_p is None else top_p,
+            "seed": seed,
+        }
+        call = self._ollama if cfg.provider == "ollama" else self._openai
+        with self._slots:
+            started = time.monotonic()
+            text, tokens = call(messages, options, schema)
+            elapsed = time.monotonic() - started
+        with self._lock:
+            self.calls += 1
+            self.seconds += elapsed
+            self.output_tokens += tokens
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+        if not text:
+            raise LLMError("The model returned an empty answer.")
+        return text
 
-    def generate_structured(
+    def generate_json(
         self,
         system_prompt: str,
         user_message: str,
-        response_format: str = "json",
-        **kwargs,
-    ) -> Optional[Dict[str, Any]]:
-        if LLMService._client is None:
-            return None
-        return LLMService._client.generate_structured(
-            system_prompt, user_message, response_format, **kwargs
-        )
+        fields: dict[str, Any],
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        """Ask for an object with exactly these fields, retrying once if unusable."""
+        seed = kwargs.pop("seed", None)
+        for attempt in range(2):
+            try:
+                text = self.generate(
+                    system_prompt,
+                    user_message,
+                    schema=object_schema(fields),
+                    seed=None if seed is None else (seed + attempt) % 2**31,
+                    **kwargs,
+                )
+                return _check(parse_json(text), fields)
+            except LLMUnavailable:
+                raise
+            except LLMError:
+                if attempt:
+                    raise
+        raise AssertionError("unreachable")
 
-    def health_check(self) -> Dict[str, Any]:
-        if LLMService._client is None:
-            return {"status": "uninitialized"}
-        return {
-            "status": "healthy" if LLMService._client.health_check() else "unhealthy",
-            "provider": self.config.provider,
-            "model": self.config.model,
-        }
+    # ── Models ───────────────────────────────────────────────────────────────
 
-    def list_models(self) -> Dict[str, Any]:
-        """Return available models for the active provider."""
-        if LLMService._client is None:
-            raise RuntimeError("LLM client is not initialized")
+    def list_models(self) -> list[dict[str, Any]]:
+        if self.config.provider == "ollama":
+            data = self._read(self._request("GET", "/api/tags", 5))
+            return [
+                {
+                    "name": m["name"],
+                    "size_bytes": m.get("size"),
+                    "parameters": (m.get("details") or {}).get("parameter_size"),
+                }
+                for m in data.get("models") or []
+            ]
+        data = self._read(self._request("GET", "/v1/models", 5))
+        return [{"name": m["id"]} for m in data.get("data") or []]
 
-        if self.config.provider != "ollama" or not isinstance(
-            LLMService._client, OllamaClient
+    def health_check(self) -> dict[str, Any]:
+        """Report whether answers are possible right now. Briefly cached."""
+        checked, result = self._health
+        if time.monotonic() - checked < (
+            10 if result.get("status") == "healthy" else 3
         ):
-            return {
-                "provider": self.config.provider,
-                "current_model": self.config.model,
-                "models": [],
-                "error": "Model listing is only available for Ollama provider",
+            return {**result, "download": self.download}
+        base = {"provider": self.config.provider, "model": self.config.model}
+        try:
+            names = {m["name"] for m in self.list_models()}
+            wanted = self.config.model
+            # Some OpenAI-compatible servers list nothing; that isn't a failure.
+            ready = wanted in names or f"{wanted}:latest" in names or not names
+            if self.config.provider == "ollama" and not names:
+                ready = False
+            result = {
+                **base,
+                "status": "healthy" if ready else "missing_model",
+                "detail": None if ready else f"“{wanted}” isn't installed.",
             }
+        except LLMError as error:
+            result = {**base, "status": "unhealthy", "detail": str(error)}
+        self._health = (time.monotonic(), result)
+        return {**result, "download": self.download}
 
-        models = LLMService._client.list_models()
-        return {
-            "provider": self.config.provider,
-            "current_model": self.config.model,
-            "models": models,
+    def pull(self, name: str) -> None:
+        """Download an Ollama model in the background."""
+        if self.config.provider != "ollama":
+            raise ValueError("Models can only be downloaded through Ollama.")
+        if self.download and self.download["status"] == "downloading":
+            raise ValueError(f"“{self.download['model']}” is still downloading.")
+        self.download = {
+            "model": name,
+            "status": "downloading",
+            "percent": 0,
+            "error": None,
         }
+        threading.Thread(
+            target=self._pull, args=(name, self.download), daemon=True
+        ).start()
 
-    def set_model(self, model: str) -> str:
-        """Set active runtime model for Ollama provider."""
-        if LLMService._client is None:
-            raise RuntimeError("LLM client is not initialized")
-
-        if self.config.provider != "ollama" or not isinstance(
-            LLMService._client, OllamaClient
-        ):
-            raise RuntimeError(
-                "Runtime model switching is only available for Ollama provider"
+    def _pull(self, name: str, state: dict[str, Any]) -> None:
+        try:
+            with self._request(
+                "POST", "/api/pull", (5, 120), json={"model": name}, stream=True
+            ) as reply:
+                if not reply.ok:
+                    raise self._problem(reply)
+                for line in reply.iter_lines():
+                    event = json.loads(line or "{}")
+                    if event.get("error"):
+                        raise LLMError(str(event["error"])[:300])
+                    if event.get("total"):
+                        state["percent"] = round(
+                            100 * event.get("completed", 0) / event["total"]
+                        )
+            state.update(status="done", percent=100)
+            self._health = (0.0, {})
+        except (LLMError, ValueError, requests.RequestException) as error:
+            logger.warning("Model download failed: %s", error)
+            state.update(
+                status="failed", error=str(error) or "The download was interrupted."
             )
 
-        requested_model = model.strip()
-        if not requested_model:
-            raise ValueError("Model name cannot be empty")
 
-        available_models = {
-            item.get("name")
-            for item in LLMService._client.list_models()
-            if item.get("name")
-        }
-        if requested_model not in available_models:
-            raise ValueError(f"Model '{requested_model}' is not installed in Ollama")
-
-        previous_model = self.config.model
-        LLMService._client.set_model(requested_model)
-        self.config.model = requested_model
-        logger.info(f"Switched active LLM model: {previous_model} -> {requested_model}")
-        return requested_model
-
-
-def init_llm(config: Optional[LLMConfig] = None) -> LLMService:
-    return LLMService.initialize(config)
+_service: LLMService | None = None
 
 
 def get_llm() -> LLMService:
-    return LLMService.get_instance()
-
-
-def llm_generate(system_prompt: str, user_message: str, **kwargs) -> Optional[str]:
-    return get_llm().generate(system_prompt, user_message, **kwargs)
-
-
-def llm_health() -> Dict[str, Any]:
-    return get_llm().health_check()
+    global _service
+    if _service is None:
+        _service = LLMService(config_from_env())
+    return _service
